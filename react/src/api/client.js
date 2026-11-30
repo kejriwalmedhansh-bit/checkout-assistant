@@ -14,8 +14,24 @@ export const apiClient = axios.create({
   headers: { 'Content-Type': 'application/json' },
 });
 
-// Response passthrough — resolve on success, reject on error (no interceptors).
+// Searches only read data, so when the server gives no answer at all (a
+// dropped connection or a slow wake-up) try again quietly instead of showing
+// "Could not reach Dealo" — shoppers were retrying by hand 3-4 times.
+const RETRY_DELAYS_MS = [800, 2000];
+const SAFE_TO_RETRY = /^\/(search|routes|card-options)(\/|$)/;
+const canRetry = (config) =>
+  config && (config.method === 'get' || SAFE_TO_RETRY.test(config.url || ''));
+
 apiClient.interceptors.response.use(
   (response) => response,
-  (error) => Promise.reject(error),
+  async (error) => {
+    const config = error.config;
+    const tried = config?.__retries || 0;
+    if (error.response || !canRetry(config) || tried >= RETRY_DELAYS_MS.length) {
+      return Promise.reject(error);
+    }
+    config.__retries = tried + 1;
+    await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[tried]));
+    return apiClient(config);
+  },
 );

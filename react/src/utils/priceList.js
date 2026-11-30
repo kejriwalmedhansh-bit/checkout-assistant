@@ -11,6 +11,10 @@ import AMAZON_BANK_OFFERS from '@/data/amazonBankOffers.json';
 // Below either limit the gift card saving is too small to lead with.
 export const MIN_GIFT_CARD_SAVING_RS = 100;
 export const MIN_GIFT_CARD_SAVING_PCT = 2;
+// A shop that takes only one gift card per order (Amazon) can't be stacked, so
+// the card covers just part of the price and the rest is paid in full. Worth
+// the extra steps only when it saves at least this much (owner, 2026-11-30).
+export const MIN_PARTIAL_GIFT_CARD_SAVING_RS = 500;
 
 // Mirrors HYPERLOCAL_MERCHANTS in src/constants.py: quick-commerce apps rank
 // after every normal shop whatever the price, same as the route ranking.
@@ -108,13 +112,16 @@ const freeFirst = (s) => (/^free/i.test(s.delivery) ? 0 : 1);
 
 /** True when the price list should lead instead of the gift card steps:
  * at least two shops to compare, and the best gift card saves less than
- * ₹100 or 2% against simply buying at the cheapest shop. */
+ * ₹100 or 2% (₹500 when it covers only part of the price) against simply buying at the cheapest shop. */
 export function shouldShowPriceList(shops, rec) {
   const normal = shops.filter((s) => !s.hyperlocal);
   if (normal.length < 2 || !rec) return false;
   const cheapest = normal[0].price;
   const saving = rec.voucher || rec.hubble ? cheapest - rec.final_cost : 0;
-  return saving < MIN_GIFT_CARD_SAVING_RS || (saving / cheapest) * 100 < MIN_GIFT_CARD_SAVING_PCT;
+  // Gift card covers only part of the price (one card per order): higher bar.
+  const partial = (rec.hubble?.rest_at_shop || 0) > 0;
+  const minRs = partial ? MIN_PARTIAL_GIFT_CARD_SAVING_RS : MIN_GIFT_CARD_SAVING_RS;
+  return saving < minRs || (saving / cheapest) * 100 < MIN_GIFT_CARD_SAVING_PCT;
 }
 
 /** "Free delivery between Sat–Sun" → "Free, Sat–Sun"; keeps paid delivery visible. */
